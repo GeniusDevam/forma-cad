@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#fafafd" />
+    <title>Forma — Part Studio</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%237052d6'/%3E%3Cpath fill='white' d='m7 14 13-7 13 7-13 7z M7 19l13 7 13-7v5l-13 7-13-7z'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+            <defs>
+              <linearGradient id="logo" x2="1" y2="1">
+                <stop stop-color="#9778ed" />
+                <stop offset="1" stop-color="#6544cf" />
+              </linearGradient>
+            </defs>
+            <rect
+              x="0"
+              y="0"
+              width="36"
+              height="36"
+              rx="10"
+              fill="url(#logo)"
+            />
+            <path d="m6 12.3 12-6.1 12 6.1-12 6.3z" fill="#fff" />
+            <path
+              d="m6 16.9 12 6.2 12-6.2v4.4l-12 6.2-12-6.2z"
+              fill="#eee7ff"
+            />
+            <path
+              d="m6 23.2 12 6.3 12-6.3v2.3l-12 6.2-12-6.2z"
+              fill="#cbbdff"
+            /></svg
+          ><span>Forma</span>
+        </div>
+        <span class="vline crumbline"></span
+        ><button class="crumb" data-action="workspace">Workspace</button
+        ><i data-i="chevron-right" class="crumbslash"></i
+        ><span class="crumbcurrent">Part studio</span>
+        <div class="grow"></div>
+        <span class="save-state" id="save-state"
+          ><i data-i="cloud-check"></i> Saved locally</span
+        ><span class="vline optional"></span>
+        <button class="connect" data-action="connect">
+          <i data-i="unplug"></i><span>AI Connect</span></button
+        ><button class="export primary" data-action="export">
+          <i data-i="download"></i>Export<i
+            class="small"
+            data-i="chevron-down"
+          ></i>
+        </button>
+      </header>
+      <nav class="toolbar" aria-label="Modeling tools">
+        <button
+          class="tool active"
+          data-action="select"
+          title="Selection and orbit"
+        >
+          <i data-i="mouse-pointer-2"></i><span>Select</span
+          ><i class="tiny" data-i="chevron-down"></i></button
+        ><span class="vline"></span>
+        <button class="tool" data-action="sketch">
+          <i data-i="square-dashed-mouse-pointer"></i
+          ><span>Sketch</span></button
+        ><button class="tool" data-action="extrude">
+          <i data-i="box"></i><span>Extrude</span></button
+        ><button class="tool" data-action="hole">
+          <i data-i="circle-dot"></i><span>Hole</span></button
+        ><button class="tool" data-action="fillet">
+          <i data-i="radius"></i><span>Fillet</span></button
+        ><span class="vline"></span>
+        <button class="tool" data-action="measure">
+          <i data-i="ruler"></i><span>Measure</span>
+        </button>
+        <div class="grow"></div>
+        <button
+          class="iconbutton"
+          title="Undo (Ctrl+Z)"
+          aria-label="Undo"
+          data-action="undo"
+        >
+          <i data-i="undo-2"></i></button
+        ><button
+          class="iconbutton"
+          title="Redo (Ctrl+Shift+Z)"
+          aria-label="Redo"
+          data-action="redo"
+        >
+          <i data-i="redo-2"></i></button
+        ><span class="vline"></span
+        ><button
+          class="iconbutton"
+          title="Keyboard shortcuts"
+          aria-label="Keyboard shortcuts"
+          data-action="help"
+        >
+          <i data-i="circle-help"></i>
+        </button>
+      </nav>
+      <main>
+        <aside class="sidebar" id="sidebar">
+          <div class="sidehead">
+            <span><i data-i="panels-top-left"></i>Design explorer</span
+            ><button
+              class="iconbutton"
+              data-action="sidebar"
+              aria-label="Collapse explorer"
+              title="Collapse explorer"
+            >
+              <i data-i="panel-left-close"></i>
+            </button>
+          </div>
+          <section class="tree-block">
+            <div class="section-label">
+              FEATURE TREE<span class="count" id="feat-count">5</span>
+            </div>
+            <button class="tree-root" data-action="tree">
+              <i data-i="chevron-down" id="tree-chevron"></i
+              ><i data-i="box" class="purple"></i
+              ><strong id="root-name">Bearing bracket</strong>
+            </button>
+            <div id="feature-list"></div>
+            <button class="add-feature" data-action="add">
+              <i data-i="plus"></i>Add feature
+            </button>
+          </section>
+          <section class="params-block">
+            <div class="section-label">
+              PARAMETERS<i data-i="sliders-horizontal"></i>
+            </div>
+            <div id="param-list"></div>
+          </section>
+          <section class="appearance">
+            <div class="section-label">APPEARANCE</div>
+            <button class="finish" data-action="finish">
+              <span class="swatch" id="swatch"></span
+              ><span id="finish-name">Indigo anodized</span
+              ><i class="small" data-i="chevron-down"></i>
+            </button>
+          </section>
+          <div class="sidebottom">
+            <i data-i="box"></i>Solid modeling<span class="vtag">v1.0</span>
+          </div>
+        </aside>
+        <div class="workarea">
+          <section class="viewport" id="viewport">
+            <canvas
+              id="model-canvas"
+              aria-label="Interactive 3D part. Drag to orbit, shift-drag to pan and scroll to zoom."
+              tabindex="0"
+            ></canvas
+            ><svg class="dimensions" id="dimensions" aria-hidden="true"></svg>
+            <div class="view-head">
+              <button
+                class="iconbutton show-explorer"
+                data-action="sidebar"
+                title="Show design explorer"
+                aria-label="Show design explorer"
+              >
+                <i data-i="panel-left-open"></i>
+              </button>
+              <div class="titlebox">
+                <div class="part-label"><span></span>PART STUDIO</div>
+                <button
+                  class="titlebtn"
+                  data-action="rename"
+                  title="Rename part"
+                >
+                  <h1 id="part-name">Bearing bracket</h1>
+                  <i data-i="chevron-down"></i>
+                </button>
+                <div class="subline">
+                  Parametric solid<span>·</span
+                  ><span id="unit-label">Millimeters</span>
+                </div>
+              </div>
+            </div>
+            <div class="view-topright">
+              <button class="view-dropdown" data-action="views">
+                <i data-i="box"></i><span id="view-name">Isometric</span
+                ><i class="tiny" data-i="chevron-down"></i>
+              </button>
+              <button
+                class="gizmo"
+                data-action="next-view"
+                title="Cycle camera view"
+                aria-label="Cycle camera view"
+              >
+                <svg viewBox="0 0 78 77">
+                  <g stroke="#aeb3c5" stroke-width=".9" stroke-linejoin="round">
+                    <path fill="#f8f9fd" d="m8 22 31-16 31 16-31 16z" />
+                    <path fill="#e3e6f0" d="m8 22 31 16v32L8 53z" />
+                    <path fill="#cfd4e3" d="m39 38 31-16v31L39 70z" />
+                  </g>
+                  <g
+                    fill="#646d86"
+                    font-family="Inter,Arial"
+                    font-weight="600"
+                    text-anchor="middle"
+                  >
+                    <text
+                      font-size="9"
+                      transform="translate(39 24) matrix(1 .05 -.4 .8 0 0)"
+                    >
+                      TOP
+                    </text>
+                    <text font-size="8" transform="translate(24 48) skewY(27)">
+                      FRONT
+                    </text>
+                    <text font-size="8" transform="translate(55 48) skewY(-27)">
+                      RIGHT
+                    </text>
+                  </g>
+                </svg>
+              </button>
+            </div>
+            <p class="empty-note" id="empty-note" hidden></p>
+            <div class="viewport-bottom">
+              <svg
+                viewBox="0 0 72 62"
+                id="axes"
+                class="axes"
+                aria-label="XYZ axes"
+              ></svg>
+              <div class="camera-tools">
+                <button
+                  class="iconbutton cam active"
+                  data-action="orbit"
+                  title="Orbit"
+                  aria-label="Orbit"
+                >
+                  <i data-i="orbit"></i></button
+                ><button
+                  class="iconbutton cam"
+                  data-action="pan"
+                  title="Pan"
+                  aria-label="Pan"
+                >
+                  <i data-i="hand"></i></button
+                ><span class="vline"></span
+                ><button
+                  class="iconbutton"
+                  data-action="zoom-out"
+                  title="Zoom out"
+                  aria-label="Zoom out"
+                >
+                  <i data-i="minus"></i></button
+                ><button
+                  class="iconbutton"
+                  data-action="zoom-in"
+                  title="Zoom in"
+                  aria-label="Zoom in"
+                >
+                  <i data-i="plus"></i></button
+                ><span class="vline"></span
+                ><button
+                  class="iconbutton"
+                  data-action="fit"
+                  title="Fit part (F)"
+                  aria-label="Fit part"
+                >
+                  <i data-i="scan"></i>
+                </button>
+              </div>
+              <button
+                class="display-btn"
+                data-action="display"
+                title="Display settings"
+                aria-label="Display settings"
+              >
+                <i data-i="layers-3"></i
+                ><i class="tiny" data-i="chevron-down"></i>
+              </button>
+            </div>
+          </section>
+          <section class="console" id="console">
+            <div class="console-head">
+              <span class="console-mark"><i data-i="terminal"></i></span>
+              <h2>Command console</h2>
+              <span class="engine"><b></b>Ready</span>
+              <div class="grow"></div>
+              <button
+                class="iconbutton"
+                data-action="history"
+                aria-label="Command history"
+                title="Command history"
+              >
+                <i data-i="history"></i></button
+              ><button
+                class="iconbutton"
+                data-action="console"
+                aria-label="Collapse command console"
+                title="Collapse command console"
+              >
+                <i data-i="chevron-down"></i>
+              </button>
+            </div>
+            <div class="console-body">
+              <form id="command-form">
+                <i data-i="terminal"></i
+                ><input
+                  id="command"
+                  aria-label="Modeling command"
+                  placeholder="Enter a modeling command…"
+                  autocomplete="off"
+                  spellcheck="false"
+                /><button
+                  id="run-command"
+                  type="submit"
+                  title="Run command"
+                  aria-label="Run command"
+                >
+                  <i data-i="corner-down-left"></i>
+                </button>
+              </form>
+              <div class="examples">
+                <span>Try</span
+                ><button data-sample="Set bore to 36 mm">
+                  Set bore to 36 mm</button
+                ><button data-sample="Show dimensions">Show dimensions</button
+                ><button data-sample="Inspect model">Inspect model</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+      <footer>
+        <span class="ready-dot"></span><span id="footer-state">Ready</span
+        ><span class="footersep"></span><span id="body-state">Solid body</span
+        ><span class="footersep"></span
+        ><span id="footer-count">5 features</span>
+        <div class="grow"></div>
+        <i data-i="move-3d"></i><span>XYZ</span><span class="footersep"></span
+        ><span>Units</span><b>mm</b>
+      </footer>
+    </div>
+    <div id="popover" class="popover" hidden></div>
+    <div id="modal-back" hidden>
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        id="modal"
+      >
+        <div class="modal-head">
+          <h2 id="modal-title"></h2>
+          <button class="iconbutton" data-close aria-label="Close dialog">
+            <i data-i="x"></i>
+          </button>
+        </div>
+        <div id="modal-content"></div>
+      </section>
+    </div>
+    <div id="toast" role="status" hidden></div>
+    <input type="file" id="import-file" accept=".json,.forma" hidden />
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

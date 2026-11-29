@@ -1,0 +1,6 @@
+{
+  "expected_revision": 0,
+  "commands": [
+    {"op": "set_parameter", "key": "bore", "value": 36}
+  ]
+}

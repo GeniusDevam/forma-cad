@@ -1,0 +1,19 @@
+{
+  "format": "forma.part/v1",
+  "name": "Bearing bracket",
+  "template": "bracket",
+  "revision": 0,
+  "units": "mm",
+  "finish": "Indigo anodized",
+  "parameters": {
+    "width": 120,
+    "depth": 80,
+    "height": 76,
+    "bore": 40,
+    "thickness": 10,
+    "mounting": 10,
+    "radius": 8
+  },
+  "suppressed": [],
+  "features": []
+}

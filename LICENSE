@@ -1,0 +1,52 @@
+Forma CAD Personal and Commercial License, version 1.0
+Copyright 2026 GeniusDevam and the respective contributors.
+
+1. Scope
+
+These terms apply to the original Forma CAD source code, documentation,
+examples, and their compiled or packaged forms ("Software"). GeniusDevam
+is the project maintainer and commercial licensing contact.
+
+2. Free personal use
+
+An individual may use, copy, study, and modify the Software free of
+charge for personal, noncommercial purposes. This includes learning,
+hobby projects, and unpaid contributions to Forma CAD. An individual may
+share the original Software or a modified version for those purposes
+when the copy includes this license, the copyright notices, and clear
+credit to GeniusDevam. Identify modifications when redistributing them.
+Recipients receive the same personal-use permissions under these terms.
+
+3. Commercial use requires payment and credit
+
+Before using the Software for a commercial purpose, any individual or
+organization must obtain a written commercial license from GeniusDevam,
+pay the agreed fee, and credit GeniusDevam. Commercial use includes using
+the Software for paid client work, as part of business operations, to
+design products for sale, or as part of a paid product or hosted service.
+Credit alone grants no commercial rights. The commercial agreement sets
+the price, scope, duration, and payment terms.
+
+The credit must read "Forma CAD by GeniusDevam" and appear in a place
+accessible to the customer or user, such as product credits, accompanying
+documentation, or a delivered project report. For internal business use,
+include the credit in the internal project documentation.
+
+Contact the maintainer through the GitHub profile at
+https://github.com/GeniusDevam to arrange commercial rights or ask about
+uses outside the individual noncommercial grant.
+
+4. Designs and third-party components
+
+The user retains their rights in the designs they create. The commercial
+use condition applies when using the Software to produce commercial work.
+Third-party components remain subject to their own licenses. See
+THIRD-PARTY-LICENSES.txt and the notices included by those components.
+
+5. Warranty and liability
+
+The Software is provided as is, without express or implied warranties,
+including warranties of merchantability, fitness for a particular
+purpose, and noninfringement. To the extent permitted by applicable law,
+the authors and copyright holders shall have no liability arising from
+the Software or its use. Rights not expressly granted are reserved.
