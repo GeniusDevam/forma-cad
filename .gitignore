@@ -3,6 +3,7 @@ dist/
 web/
 portable/
 .local-data/
+/graft/.cache/
 src/assets.generated.js
 src/icons.generated.js
 .openai/

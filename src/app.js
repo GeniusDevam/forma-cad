@@ -8,8 +8,12 @@ import {
   templates,
   schema,
   toolsList,
+  MAX_STEP_BYTES,
+  MAX_PART_BYTES,
+  stepPart,
 } from "./model.js";
 import { initGeometry, makeSolid, stl } from "./geometry.js";
+import { requireRevision, toolHandlers } from "../agent/tools.js";
 import { Viewport } from "./viewport.js";
 import iconSet from "./icons.generated.js";
 const $ = (s) => document.querySelector(s),
@@ -50,6 +54,9 @@ let model = newModel(),
   remote = false,
   loading = true,
   busy = false,
+  cachedRevision,
+  cacheFailed = false,
+  stepWorker,
   treeOpen = true,
   undo = [],
   redo = [],
@@ -58,8 +65,67 @@ let model = newModel(),
   toastTimer;
 try {
   const saved = localStorage.getItem(cacheKey);
-  if (saved) model = validate(JSON.parse(saved));
+  if (saved) {
+    model = validate(JSON.parse(saved));
+    cachedRevision = model.revision;
+  }
 } catch {}
+function offlineWasm(key) {
+  return Uint8Array.from(atob(window.FORMA_OFFLINE[key]), (c) =>
+    c.charCodeAt(0),
+  );
+}
+const stepRequests = new Map();
+let nextStepRequest = 0;
+function requestStep(operation, doc) {
+  let assets;
+  const transfer = [];
+  if (!stepWorker) {
+    const offline = window.FORMA_OFFLINE;
+    const url = offline
+      ? URL.createObjectURL(
+          new Blob([offline.stepWorker], { type: "text/javascript" }),
+        )
+      : new URL("./step-worker.js", document.baseURI);
+    stepWorker = new Worker(url);
+    assets = {
+      manifoldURL: new URL("./manifold.wasm", document.baseURI).href,
+      stepURL: new URL("./step.wasm", document.baseURI).href,
+    };
+    if (offline) {
+      assets.manifoldWasm = offlineWasm("wasm");
+      assets.stepWasm = offlineWasm("stepWasm");
+      transfer.push(assets.manifoldWasm.buffer, assets.stepWasm.buffer);
+    }
+    stepWorker.onmessage = ({ data: { id, result, message } }) => {
+      if (offline) URL.revokeObjectURL(url);
+      const request = stepRequests.get(id);
+      stepRequests.delete(id);
+      if (message) request.reject(Error(message));
+      else request.resolve(result);
+    };
+    stepWorker.onerror = () => {
+      if (offline) URL.revokeObjectURL(url);
+      for (const { reject } of stepRequests.values())
+        reject(
+          Error(
+            "Could not start the STEP engine. Reload Forma CAD and try again.",
+          ),
+        );
+      stepRequests.clear();
+      stepWorker.terminate();
+      stepWorker = undefined;
+    };
+  }
+  return new Promise((resolve, reject) => {
+    const id = ++nextStepRequest;
+    stepWorker.postMessage({ id, operation, doc, assets }, transfer);
+    stepRequests.set(id, { resolve, reject });
+  });
+}
+async function geometryFor(doc) {
+  return doc.step ? requestStep("mesh", doc) : makeSolid(doc);
+}
 const view = new Viewport(
   $("#model-canvas"),
   $("#dimensions"),
@@ -108,7 +174,8 @@ function redraw() {
         (model.suppressed.includes(f.id) ? "hidden-feature" : "") +
         '"><button class="feature-btn" data-feature="' +
         esc(f.id) +
-        '" title="Edit ' +
+        '" title="' +
+        (f.id === "imported" && model.step ? "About " : "Edit ") +
         esc(f.name) +
         '">' +
         icon(f.icon) +
@@ -144,7 +211,9 @@ function redraw() {
             "<small>mm</small></button></div>",
         )
         .join("")
-    : '<p class="smallnote">Select a feature to edit its dimensions.</p>';
+    : model.step
+      ? '<p class="smallnote">Add features to edit the imported solid.</p>'
+      : '<p class="smallnote">Select a feature to edit its dimensions.</p>';
   $("#finish-name").textContent = model.finish;
   $("#swatch").style.background = [
     "linear-gradient(135deg,#b9c4f6,#6979bb)",
@@ -160,7 +229,11 @@ function redraw() {
   $("#save-state").innerHTML =
     icon("cloud-check") +
     " " +
-    (remote ? "All changes saved" : "Saved locally");
+    (remote
+      ? "All changes saved"
+      : cacheFailed
+        ? "Export to save"
+        : "Saved locally");
   $("#footer-state").textContent = loading
     ? "Loading geometry"
     : busy
@@ -170,8 +243,10 @@ function redraw() {
 function cache() {
   try {
     localStorage.setItem(cacheKey, JSON.stringify(model));
+    cachedRevision = model.revision;
+    cacheFailed = false;
   } catch {
-    toast("Local storage is full. Export the part to save a copy.");
+    cacheFailed = true;
   }
 }
 function show(newDoc, newMesh) {
@@ -200,12 +275,15 @@ async function api(path, method = "GET", body) {
 }
 async function sync() {
   if (!remote || busy || document.hidden) return;
+  const previous = model;
   try {
     const next = validate(await api("model"));
-    if (!busy && next.revision !== model.revision) {
+    if (!busy && model === previous && next.revision !== previous.revision) {
+      const geometry = await geometryFor(next);
+      if (busy || model !== previous) return;
       undo = [];
       redo = [];
-      show(next, makeSolid(next));
+      show(next, geometry);
       record("External edit", "Revision " + next.revision);
     }
   } catch {}
@@ -222,7 +300,7 @@ async function commit(
   redraw();
   try {
     next = validate({ ...structuredClone(next), revision: revision + 1 });
-    const geometry = makeSolid(next);
+    const geometry = await geometryFor(next);
     const save = async () => {
       if (remote)
         next = validate(
@@ -239,7 +317,7 @@ async function commit(
         try {
           existing = JSON.parse(localStorage.getItem(cacheKey));
         } catch {}
-        if (existing && existing.revision !== revision)
+        if (existing?.revision !== cachedRevision)
           throw Error("The part changed in another tab. Reload and retry.");
       }
       if (track) {
@@ -336,6 +414,7 @@ function close() {
   lastFocus?.focus?.();
 }
 function form(title, body, submit, callback) {
+  const revision = model.revision;
   modal(
     title,
     '<form id="edit-form">' +
@@ -349,6 +428,7 @@ function form(title, body, submit, callback) {
         const btn = e.submitter;
         btn.disabled = true;
         try {
+          requireRevision(model, revision);
           await callback(new FormData(e.target));
           close();
         } catch (err) {
@@ -411,6 +491,12 @@ function editParams(keys, title) {
   );
 }
 function featureEditor(id) {
+  if (id === "imported" && model.step) {
+    return modal(
+      "Imported STEP body",
+      '<p>Add holes or extrusions to this solid. The source CAD feature history stays in the original CAD document.</p><div class="form-actions"><button class="secondary" data-close>Done</button></div>',
+    );
+  }
   const feat = model.features.find((f) => f.id === id);
   if (feat) return custom(feat.kind, feat);
   const map = {
@@ -423,6 +509,7 @@ function featureEditor(id) {
   editParams(map[id], baseFeatures(model).find((f) => f.id === id).name);
 }
 function custom(kind = "box", old) {
+  const revision = model.revision;
   const name =
     old?.name ||
     {
@@ -431,15 +518,24 @@ function custom(kind = "box", old) {
       hole: "Hole",
       extrude: "Sketch extrusion",
     }[kind];
-  const at = old?.position || [
-    0,
-    kind === "hole" ? -model.parameters.depth * 0.31 : 0,
-    kind === "hole"
-      ? -1
-      : model.template === "blank"
-        ? 0
-        : model.parameters.thickness,
-  ];
+  const bounds = model.step ? mesh?.bounds : null;
+  const at =
+    old?.position ||
+    (bounds
+      ? [
+          (bounds.min[0] + bounds.max[0]) / 2,
+          (bounds.min[1] + bounds.max[1]) / 2,
+          kind === "hole" ? bounds.min[2] - 1 : bounds.max[2],
+        ]
+      : [
+          0,
+          kind === "hole" ? -model.parameters.depth * 0.31 : 0,
+          kind === "hole"
+            ? -1
+            : model.template === "blank"
+              ? 0
+              : model.parameters.thickness,
+        ]);
   let body = input("name", "Feature name", name, "text");
   if (kind === "extrude")
     body +=
@@ -466,13 +562,18 @@ function custom(kind = "box", old) {
   body += input(
     "height",
     kind === "hole" ? "Cut depth (mm)" : "Extrusion height (mm)",
-    old?.height || (kind === "hole" ? model.parameters.thickness + 2 : 18),
+    old?.height ||
+      (kind === "hole"
+        ? (bounds
+            ? +(bounds.max[2] - bounds.min[2]).toFixed(2)
+            : model.parameters.thickness) + 2
+        : 18),
   );
   body +=
     '<div class="form-grid">' +
     at
       .map((v, i) =>
-        input("p" + i, ["X", "Y", "Z"][i] + " (mm)", +v.toFixed(2)),
+        input("p" + i, ["X", "Y", "Z"][i] + " (mm)", old ? v : +v.toFixed(6)),
       )
       .join("") +
     "</div>";
@@ -508,7 +609,7 @@ function custom(kind = "box", old) {
   if (old)
     $("#remove-feature").onclick = async () => {
       try {
-        await batch([{ op: "remove_feature", id: old.id }]);
+        await batch([{ op: "remove_feature", id: old.id }], revision);
         close();
       } catch (e) {
         toast(e.message);
@@ -622,8 +723,11 @@ function attachSketch() {
   };
   paint();
 }
-function measure() {
-  const b = mesh?.bounds;
+async function measure() {
+  const snapshot = model;
+  const exact = await requestStep("inspect", snapshot);
+  requireRevision(model, snapshot.revision);
+  const b = exact.bounds_mm;
   const info = b
     ? Object.fromEntries(
         ["Width", "Depth", "Height"].map((n, i) => [
@@ -632,9 +736,14 @@ function measure() {
         ]),
       )
     : { Geometry: "Empty" };
+  if (b) {
+    info["Solid bodies"] = exact.solid_count;
+    info["Solid volume"] = (exact.volume_mm3 / 1000).toFixed(2) + " cm³";
+    info["Surface area"] = (exact.surface_area_mm2 / 100).toFixed(2) + " cm²";
+  }
+  if (exact.ineffective_hole_count)
+    info["Holes removing no material"] = exact.ineffective_hole_count;
   if (mesh) {
-    info["Solid volume"] = (mesh.volume / 1000).toFixed(2) + " cm³";
-    info["Surface area"] = (mesh.area / 100).toFixed(2) + " cm²";
     info["Mesh triangles"] = (mesh.indices.length / 3).toLocaleString();
   }
   modal(
@@ -660,8 +769,16 @@ function saveFile(data, type, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
-function exportFile(format) {
+async function exportFile(format) {
   const file = model.name.replace(/[^a-zA-Z0-9._-]+/g, "-").toLowerCase();
+  if (format === "step") {
+    const snapshot = model;
+    toast("Preparing STEP export…");
+    const { step } = await requestStep("exportChecked", snapshot);
+    saveFile(step, "model/step", file + ".step");
+    toast("STEP solid exported in millimeters.");
+    return;
+  }
   if (format === "stl") saveFile(stl(mesh), "model/stl", file + ".stl");
   else
     saveFile(
@@ -679,7 +796,7 @@ function connect() {
   const origin = location.origin,
     html =
       "<p>Give an AI access to your part through a versioned modeling interface.</p>" +
-      '<div class="interface-block"><h3>Browser tools</h3><p>Browser agents can read the open part and apply edits through WebMCP or the JavaScript API.</p><div class="codebox">await window.formaCAD.get_model()</div></div>' +
+      '<div class="interface-block"><h3>Browser tools</h3><p>Agents can import STEP, edit the active part, check solid geometry, and export STEP through WebMCP or JavaScript.</p><div class="codebox">await window.formaCAD.inspect_model()</div></div>' +
       (remote
         ? '<div class="interface-block"><h3>Live studio MCP server</h3><p>Connect an HTTP-capable MCP client to this endpoint to read and edit the part displayed in the studio.</p><div class="codebox">' +
           esc(origin) +
@@ -749,7 +866,7 @@ async function runCommand(raw) {
       cmds = Array.isArray(val) ? val : val.commands || [val];
     await batch(cmds, val.expected_revision ?? model.revision);
   } else if (/^(inspect|measure|inspect model|measure model)$/.test(text)) {
-    measure();
+    await measure();
     result = "Measurements opened";
   } else if (/^(show|hide) dimensions$/.test(text)) {
     view.dims = text.startsWith("show");
@@ -835,7 +952,7 @@ const actions = {
   workspace: (b) =>
     menu(b, [
       ["New part", "file-plus", startPart],
-      ["Import editable part", "folder-open", () => $("#import-file").click()],
+      ["Open CAD file", "folder-open", () => $("#import-file").click()],
       ["Export editable part", "file-json", () => exportFile("json")],
     ]),
   select: (b) =>
@@ -858,11 +975,12 @@ const actions = {
           ),
       ],
       ["New part", "file-plus", startPart],
-      ["Import part", "folder-open", () => $("#import-file").click()],
+      ["Open CAD file", "folder-open", () => $("#import-file").click()],
     ]),
   connect,
   export: (b) =>
     menu(b, [
+      ["STEP solid (.step)", "box", () => exportFile("step")],
       ["STL mesh (.stl)", "box", () => exportFile("stl")],
       ["Editable part (.json)", "file-json", () => exportFile("json")],
       [
@@ -1038,13 +1156,31 @@ $("#command-form").addEventListener("submit", async (e) => {
 $("#import-file").onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
+  const revision = model.revision;
   try {
-    if (f.size > 1000000) throw Error("Choose a part document under 1 MB.");
-    const doc = validate(JSON.parse(await f.text()));
-    await commit(doc);
+    let doc;
+    if (/\.(step|stp|ste)$/i.test(f.name)) {
+      if (f.size > MAX_STEP_BYTES)
+        throw Error("Choose a STEP file up to 4 MB.");
+      toast("Reading STEP solid…");
+      doc = stepPart(f.name, await f.text());
+    } else if (/\.(json|forma)$/i.test(f.name)) {
+      if (f.size > MAX_PART_BYTES)
+        throw Error("Choose a Forma part file up to 9 MB.");
+      doc = validate(JSON.parse(await f.text()));
+    } else {
+      throw Error(
+        "Choose a Forma document or export a STEP (.step or .stp) file from your CAD app.",
+      );
+    }
+    await commit(doc, { revision });
     view.orient("Isometric");
-    toast("Imported " + doc.name);
-    record("Import part", doc.name);
+    toast(
+      "Opened " +
+        doc.name +
+        (!remote && cacheFailed ? ". Export the part to save a copy." : ""),
+    );
+    record("Open CAD file", doc.name);
   } catch (err) {
     toast(err.message);
   }
@@ -1090,9 +1226,7 @@ async function init() {
     await initGeometry({
       ...(window.FORMA_OFFLINE
         ? {
-            wasmBinary: Uint8Array.from(atob(window.FORMA_OFFLINE.wasm), (c) =>
-              c.charCodeAt(0),
-            ),
+            wasmBinary: offlineWasm("wasm"),
           }
         : {}),
       locateFile: (p) =>
@@ -1106,19 +1240,20 @@ async function init() {
         model = validate(doc);
         remote = true;
       } catch {}
+    const geometry = await geometryFor(model);
     loading = false;
-    show(model, makeSolid(model));
-    const handlers = {
-      get_model: () => structuredClone(model),
-      get_schema: schema,
-      apply_commands: async (args) => {
-        if (!Number.isInteger(args?.expected_revision))
-          throw Error("expected_revision is required.");
-        const next = await batch(args.commands, args.expected_revision);
-        record("Agent edit", args.commands.length + " command(s)");
+    show(model, geometry);
+    const handlers = toolHandlers({
+      get: () => structuredClone(model),
+      geometry: requestStep,
+      mutate: async (revision, change) => {
+        const current = model;
+        requireRevision(current, revision);
+        const next = await commit(await change(current), { revision });
+        record("Agent edit", "Revision " + next.revision);
         return next;
       },
-    };
+    });
     window.formaCAD = Object.freeze({ version: 1, ...handlers });
     const registry = document.modelContext || navigator.modelContext;
     if (registry?.registerTool)
@@ -1141,13 +1276,21 @@ async function init() {
       }
     if (remote) setInterval(sync, 4500);
     else
-      window.addEventListener("storage", (e) => {
+      window.addEventListener("storage", async (e) => {
         if (e.key === cacheKey && !busy && e.newValue) {
+          const previous = model;
           try {
             const next = validate(JSON.parse(e.newValue));
+            const geometry = await geometryFor(next);
+            if (
+              busy ||
+              model !== previous ||
+              localStorage.getItem(cacheKey) !== e.newValue
+            )
+              return;
             undo = [];
             redo = [];
-            show(next, makeSolid(next));
+            show(next, geometry);
           } catch {}
         }
       });

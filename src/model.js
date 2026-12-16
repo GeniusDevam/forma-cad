@@ -1,4 +1,12 @@
 export const FORMAT = "forma.part/v1";
+export const MAX_STEP_BYTES = 4_000_000;
+export const MAX_PART_BYTES = 9_000_000;
+export const importedBody = {
+  id: "imported",
+  name: "Imported STEP body",
+  icon: "box",
+  type: "STEP solid",
+};
 export const MATERIALS = [
   "Indigo anodized",
   "Brushed aluminum",
@@ -19,6 +27,11 @@ export const templates = {
   plate: "Mounting plate",
   blank: "Blank part",
 };
+export const templateParameters = {
+  bracket: Object.keys(fields),
+  plate: ["width", "depth", "thickness", "mounting", "radius"],
+  blank: [],
+};
 export const features = [
   { id: "base", name: "Base plate", icon: "layers", type: "Extrusion" },
   {
@@ -37,7 +50,7 @@ export const features = [
   },
 ];
 export function newModel(template = "bracket", name = templates[template]) {
-  if (!Object.hasOwn(templates, template))
+  if (typeof template !== "string" || !Object.hasOwn(templates, template))
     throw Error("Unknown part template.");
   return {
     format: FORMAT,
@@ -58,7 +71,16 @@ export function baseFeatures(m) {
     ? features
     : m.template === "plate"
       ? features.filter((f) => ["base", "mounts", "fillets"].includes(f.id))
-      : [];
+      : m.step === undefined
+        ? []
+        : [importedBody];
+}
+export function stepPart(filename, step) {
+  const title = filename
+    .replace(/\.(step|stp|ste)$/i, "")
+    .trim()
+    .slice(0, 60);
+  return validate({ ...newModel("blank", title || "Imported part"), step });
 }
 const finite = (n, min, max) =>
   typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
@@ -120,7 +142,9 @@ export function validateFeature(f) {
 export function validate(m) {
   check(m && m.format === FORMAT, "Expected a forma.part/v1 document.");
   check(
-    Object.hasOwn(templates, m.template) && m.units === "mm",
+    typeof m.template === "string" &&
+      Object.hasOwn(templates, m.template) &&
+      m.units === "mm",
     "Unsupported template or units.",
   );
   check(
@@ -132,6 +156,20 @@ export function validate(m) {
     "Invalid revision.",
   );
   check(MATERIALS.includes(m.finish), "Unknown surface finish.");
+  if (m.step !== undefined) {
+    check(
+      m.template === "blank",
+      "A STEP body requires a blank part template.",
+    );
+    check(
+      typeof m.step === "string" &&
+        m.step.length <= MAX_STEP_BYTES &&
+        new TextEncoder().encode(m.step).length <= MAX_STEP_BYTES &&
+        m.step.trimStart().startsWith("ISO-10303-21;") &&
+        m.step.trimEnd().endsWith("END-ISO-10303-21;"),
+      "Expected a STEP exchange file of up to 4 MB.",
+    );
+  }
   const p = m.parameters;
   for (const [k, [label, , min, max]] of Object.entries(fields))
     check(
@@ -188,7 +226,10 @@ export function applyBatch(old, commands, revision = old.revision) {
     check(c && typeof c === "object", "Expected a command object.");
     switch (c.op) {
       case "set_parameter":
-        check(Object.hasOwn(fields, c.key), "Unknown parameter.");
+        check(
+          templateParameters[m.template].includes(c.key),
+          "This parameter does not control the active template. Edit a custom feature or add geometry instead.",
+        );
         m.parameters[c.key] = c.value;
         break;
       case "set_finish":
@@ -241,26 +282,58 @@ const obj = (properties, required = Object.keys(properties)) => ({
   additionalProperties: false,
 });
 const op = (name, fields) => obj({ op: { const: name }, ...fields });
+const revisionSchema = { type: "integer", minimum: 0 };
+const lengthSchema = { type: "number", minimum: 0.1, maximum: 1000 };
+const coordinateSchema = { type: "number", minimum: -1000, maximum: 1000 };
+export const measurementKeys = [
+  "width_mm",
+  "depth_mm",
+  "height_mm",
+  "volume_mm3",
+  "surface_area_mm2",
+  "solid_count",
+  "ineffective_hole_count",
+];
+const checksSchema = {
+  type: "array",
+  maxItems: 30,
+  items: {
+    ...obj({ metric: { enum: measurementKeys }, min: num, max: num }, [
+      "metric",
+    ]),
+    anyOf: [{ required: ["min"] }, { required: ["max"] }],
+  },
+};
 export const featureSchema = {
   oneOf: ["box", "cylinder", "hole", "extrude"].map((kind) =>
     obj({
       id: { type: "string", pattern: "^[a-zA-Z][a-zA-Z0-9_-]{0,39}$" },
-      name: str,
+      name: { type: "string", minLength: 1, maxLength: 60 },
       kind: { const: kind },
-      height: num,
-      position: { type: "array", items: num, minItems: 3, maxItems: 3 },
+      height: lengthSchema,
+      position: {
+        type: "array",
+        items: coordinateSchema,
+        minItems: 3,
+        maxItems: 3,
+      },
       ...(kind === "box"
-        ? { width: num, depth: num }
+        ? { width: lengthSchema, depth: lengthSchema }
         : kind === "extrude"
           ? {
               points: {
                 type: "array",
                 minItems: 3,
                 maxItems: 128,
-                items: { type: "array", items: num, minItems: 2, maxItems: 2 },
+                items: {
+                  type: "array",
+                  items: coordinateSchema,
+                  minItems: 2,
+                  maxItems: 2,
+                },
               },
             }
-          : { diameter: num }),
+          : { diameter: lengthSchema }),
     }),
   ),
 };
@@ -275,6 +348,12 @@ export const commandSchema = {
     op("suppress", { id: str, hidden: { type: "boolean" } }),
   ],
 };
+const commandsSchema = {
+  type: "array",
+  minItems: 1,
+  maxItems: 100,
+  items: commandSchema,
+};
 export const toolsList = [
   {
     name: "get_model",
@@ -286,16 +365,16 @@ export const toolsList = [
   {
     name: "apply_commands",
     description:
-      "Apply an atomic batch to the current part using its last read revision. Returns the complete edited part.",
-    inputSchema: obj({
-      expected_revision: { type: "integer", minimum: 0 },
-      commands: {
-        type: "array",
-        minItems: 1,
-        maxItems: 100,
-        items: commandSchema,
+      "Rebuild and apply an atomic batch at the expected revision. Only set parameters listed by inspect_model for the active template. Optional measurements must pass before saving. Set return_model to false for a compact summary.",
+    inputSchema: obj(
+      {
+        expected_revision: revisionSchema,
+        commands: commandsSchema,
+        checks: checksSchema,
+        return_model: { type: "boolean" },
       },
-    }),
+      ["expected_revision", "commands"],
+    ),
   },
   {
     name: "get_schema",
@@ -303,6 +382,71 @@ export const toolsList = [
       "Discover the versioned command format, dimensions, materials and coordinate system.",
     inputSchema: obj({}),
     annotations: { readOnlyHint: true },
+  },
+  {
+    name: "new_part",
+    description:
+      "Replace the active part at the expected revision with a blank part or a template. Use a blank part to build from scratch.",
+    inputSchema: obj(
+      {
+        expected_revision: revisionSchema,
+        name: str,
+        template: { enum: Object.keys(templates) },
+      },
+      ["expected_revision"],
+    ),
+    annotations: { destructiveHint: true },
+  },
+  {
+    name: "import_step",
+    description:
+      "Validate a closed STEP solid and replace the active part at the expected revision. Give a .step/.stp/.ste path on local MCP servers or inline STEP text. Up to 4 MB.",
+    inputSchema: {
+      ...obj(
+        {
+          expected_revision: revisionSchema,
+          filename: str,
+          step: { type: "string", maxLength: MAX_STEP_BYTES },
+          path: str,
+        },
+        ["expected_revision"],
+      ),
+      oneOf: [
+        { required: ["path"], not: { required: ["step"] } },
+        { required: ["step"], not: { required: ["path"] } },
+      ],
+    },
+    annotations: { destructiveHint: true },
+  },
+  {
+    name: "inspect_model",
+    description:
+      "Get the active revision, feature IDs, solid count, bounds, dimensions, volume, and area from the solid kernel. Omits the source STEP text.",
+    inputSchema: obj({}),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "validate_model",
+    description:
+      "Check for valid nonempty solid geometry and optional inclusive measurement limits. Supply commands to test a proposed edit without saving it. Set ineffective_hole_count max to 0 to require each active custom hole to remove material.",
+    inputSchema: obj(
+      {
+        expected_revision: revisionSchema,
+        commands: commandsSchema,
+        checks: checksSchema,
+      },
+      ["expected_revision"],
+    ),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "export_step",
+    description:
+      "Export the specified revision and verify the written STEP by reimporting it. Set path on a local server to create a new file, or omit it to receive STEP text.",
+    inputSchema: obj({ expected_revision: revisionSchema, path: str }, [
+      "expected_revision",
+    ]),
+    annotations: { destructiveHint: false },
   },
 ];
 export function schema() {
@@ -312,8 +456,15 @@ export function schema() {
     units: "mm",
     axes: "Right-handed, Z up. Custom feature XY is centered for boxes and cylinders. Z is the bottom. Polygon points are local XY.",
     parameters: fields,
+    template_parameters: templateParameters,
+    max_custom_features: 80,
     finishes: MATERIALS,
     template_features: features,
+    imported_body: {
+      ...importedBody,
+      document_field: "step",
+      max_bytes: MAX_STEP_BYTES,
+    },
     tools: toolsList,
     example: {
       expected_revision: 0,

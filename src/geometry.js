@@ -1,5 +1,6 @@
 import Module from "manifold-3d";
 import { validate } from "./model.js";
+import { buildPart } from "./solid-recipe.js";
 let engine;
 export async function initGeometry(options = {}) {
   if (!engine) {
@@ -10,158 +11,59 @@ export async function initGeometry(options = {}) {
 }
 export function makeSolid(model) {
   validate(model);
+  if (model.step && !model.suppressed.includes("imported"))
+    throw Error("This part requires the STEP geometry engine.");
   const { Manifold: M, CrossSection: C } = engine,
     owned = [];
   const take = (o) => (owned.push(o), o);
-  const on = (id) => !model.suppressed.includes(id);
-  let solid = null;
-  const join = (s) => {
-    solid = solid ? take(solid.add(s)) : s;
+  const move = (shape, x, y, z) => take(shape.translate([x, y, z]));
+  const plate = (W, D, T, rad, bevel) => {
+    const profile = (inset) => {
+      const rr = Math.max(0, rad - inset);
+      const rect = take(
+        C.square([W - 2 * inset - 2 * rr, D - 2 * inset - 2 * rr], true),
+      );
+      return rr ? take(rect.offset(rr, "Round", 2, 64)) : rect;
+    };
+    const section = profile(0);
+    if (bevel) {
+      const tight = profile(bevel),
+        b1 = take(tight.extrude(0.02)),
+        b2 = move(take(section.extrude(0.02)), 0, 0, bevel);
+      const bottom = take(M.hull([b1, b2]));
+      const mid = move(take(section.extrude(T - 2 * bevel)), 0, 0, bevel);
+      const top = take(
+        M.hull([
+          move(take(section.extrude(0.02)), 0, 0, T - bevel - 0.02),
+          move(take(tight.extrude(0.02)), 0, 0, T - 0.02),
+        ]),
+      );
+      return take(take(bottom.add(mid)).add(top));
+    }
+    return take(section.extrude(T));
   };
-  const cut = (s) => {
-    if (solid) solid = take(solid.subtract(s));
+  const prism = (points, height) =>
+    take(take(new C(points, "EvenOdd")).extrude(height));
+  const arch = (start, radius, z, end, height) => {
+    const points = start.slice();
+    for (let i = 0; i <= 72; i++) {
+      const angle = (Math.PI * i) / 72;
+      points.push([radius * Math.cos(angle), z + radius * Math.sin(angle)]);
+    }
+    return take(take(new C(points.concat(end))).extrude(height));
   };
-  const move = (s, x, y, z) => take(s.translate([x, y, z]));
-  const rotate = (s, v) => take(s.rotate(v));
-  const cyl = (h, r, r2 = r) => take(M.cylinder(h, r, r2, 96));
-  const p = model.parameters,
-    W = p.width,
-    D = p.depth,
-    T = p.thickness,
-    H = p.height;
   try {
-    if (model.template !== "blank") {
-      if (on("base")) {
-        const rad = on("fillets") ? p.radius : 0,
-          bevel = on("fillets") ? Math.min(0.85, T / 5) : 0;
-        const profile = (inset) => {
-          const rr = Math.max(0, rad - inset);
-          const rect = take(
-            C.square([W - 2 * inset - 2 * rr, D - 2 * inset - 2 * rr], true),
-          );
-          return rr ? take(rect.offset(rr, "Round", 2, 64)) : rect;
-        };
-        const section = profile(0);
-        if (bevel) {
-          const tight = profile(bevel),
-            b1 = take(tight.extrude(0.02)),
-            b2 = move(take(section.extrude(0.02)), 0, 0, bevel);
-          join(take(M.hull([b1, b2])));
-          join(move(take(section.extrude(T - 2 * bevel)), 0, 0, bevel));
-          join(
-            take(
-              M.hull([
-                move(take(section.extrude(0.02)), 0, 0, T - bevel - 0.02),
-                move(take(tight.extrude(0.02)), 0, 0, T - 0.02),
-              ]),
-            ),
-          );
-        } else join(take(section.extrude(T)));
-      }
-      if (model.template === "bracket" && on("upright")) {
-        const r = Math.min(W * 0.33, (H - T) * 0.51),
-          z = H - r,
-          wide = Math.min(W * 0.445, r * 1.49),
-          thick = D * 0.3;
-        const path = [
-          [-wide, T - 0.3],
-          [wide, T - 0.3],
-          [wide, T + 2],
-          [r * 1.04, z - r * 0.4],
-        ];
-        for (let i = 0; i <= 72; i++) {
-          const a = (Math.PI * i) / 72;
-          path.push([r * Math.cos(a), z + r * Math.sin(a)]);
-        }
-        path.push([-r * 1.04, z - r * 0.4], [-wide, T + 2]);
-        const prof = take(new C(path)),
-          body = move(
-            rotate(take(prof.extrude(thick)), [90, 0, 0]),
-            0,
-            thick / 2,
-            0,
-          );
-        join(body);
-        const axial = (s, y) => move(rotate(s, [90, 0, 0]), 0, y, z);
-        const boss = r * 0.865,
-          collar = thick + 6;
-        join(axial(cyl(collar, boss), collar / 2));
-        join(axial(cyl(1, boss, boss - 1), -collar / 2 + 0.03));
-        join(axial(cyl(1, boss - 1, boss), collar / 2 + 0.97));
-        for (const side of [-1, 1])
-          for (const end of [-1, 1]) {
-            const y0 = end * (thick / 2 - 0.5),
-              y1 = end * (D * 0.4),
-              x = side * (wide * 0.72);
-            const rib = take(
-              new C(
-                [
-                  [Math.min(y0, y1), T - 0.15],
-                  [Math.max(y0, y1), T - 0.15],
-                  [y0, T + (H - T) * 0.39],
-                ],
-                "EvenOdd",
-              ),
-            );
-            join(
-              move(
-                rotate(
-                  take(rib.extrude(Math.max(3.5, W * 0.049))),
-                  [90, 0, 90],
-                ),
-                x - W * 0.0245,
-                0,
-                0,
-              ),
-            );
-          }
-        if (on("bore")) {
-          cut(axial(cyl(D + 5, p.bore / 2), (D + 5) / 2));
-          cut(
-            axial(
-              cyl(1.35, p.bore / 2 - 0.05, p.bore / 2 + 1.25),
-              -collar / 2 + 0.3,
-            ),
-          );
-          cut(
-            axial(
-              cyl(1.35, p.bore / 2 + 1.25, p.bore / 2 - 0.05),
-              collar / 2 + 1.05,
-            ),
-          );
-        }
-      }
-      if (on("mounts"))
-        for (const x of [-W * 0.386, W * 0.386])
-          for (const y of [-D * 0.323, D * 0.323]) {
-            cut(move(cyl(T + 2, p.mounting / 2), x, y, -1));
-            cut(
-              move(
-                cyl(1.2, p.mounting / 2, p.mounting / 2 + 1.2),
-                x,
-                y,
-                T - 1.1,
-              ),
-            );
-          }
-    }
-    for (const f of model.features) {
-      if (!on(f.id)) continue;
-      let shape;
-      if (f.kind === "box")
-        shape = move(
-          take(M.cube([f.width, f.depth, f.height])),
-          -f.width / 2,
-          -f.depth / 2,
-          0,
-        );
-      else if (f.kind === "extrude")
-        shape = take(take(new C(f.points, "EvenOdd")).extrude(f.height));
-      else shape = cyl(f.height, f.diameter / 2);
-      shape = move(shape, ...f.position);
-      if (f.kind === "hole") cut(shape);
-      else join(shape);
-    }
+    const solid = buildPart(model, {
+      box: (w, d, h) => move(take(M.cube([w, d, h])), -w / 2, -d / 2, 0),
+      cyl: (h, r, r2 = r) => take(M.cylinder(h, r, r2, 96)),
+      prism,
+      plate,
+      arch,
+      move,
+      rotate: (shape, angles) => take(shape.rotate(angles)),
+      add: (a, b) => take(a.add(b)),
+      subtract: (a, b) => take(a.subtract(b)),
+    });
     if (!solid) return null;
     if (solid.status() !== "NoError")
       throw Error("The geometry engine could not construct this solid.");
@@ -186,6 +88,17 @@ export function makeSolid(model) {
     for (let i = owned.length - 1; i >= 0; i--) owned[i].delete();
   }
 }
+export function sketchRegions(points) {
+  const profile = new engine.CrossSection(points, "EvenOdd");
+  const regions = profile.decompose();
+  try {
+    return regions.map((region) => region.toPolygons());
+  } finally {
+    regions.forEach((region) => region.delete());
+    profile.delete();
+  }
+}
+
 export function stl(mesh) {
   if (!mesh) throw Error("The part contains no solid geometry.");
   const n = mesh.indices.length / 3,

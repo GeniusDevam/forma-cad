@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 import { readFile, writeFile, rename, open, unlink } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
-import { newModel, validate, applyBatch } from "../src/model.js";
+import { newModel, validate } from "../src/model.js";
 import { rpc } from "./protocol.js";
+import { requireRevision, toolHandlers } from "./tools.js";
+import { nodeGeometry } from "./node-geometry.mjs";
+import { stepFiles } from "./step-files.mjs";
 if (!process.argv[2]) {
   console.error(
     "Usage: node forma-agent.mjs /absolute/path/to/part.forma.json",
@@ -20,9 +23,7 @@ async function get() {
     throw e;
   }
 }
-async function apply({ expected_revision, commands }) {
-  if (!Number.isSafeInteger(expected_revision))
-    throw Error("expected_revision is required.");
+async function mutate(expected, change) {
   const lock = file + ".lock";
   let handle;
   try {
@@ -36,7 +37,9 @@ async function apply({ expected_revision, commands }) {
   }
   const tmp = file + "." + randomUUID() + ".tmp";
   try {
-    const next = applyBatch(await get(), commands, expected_revision);
+    const current = await get();
+    requireRevision(current, expected);
+    const next = await change(current);
     await writeFile(tmp, JSON.stringify(next, null, 2) + "\n", { flag: "wx" });
     await rename(tmp, file);
     return next;
@@ -46,6 +49,13 @@ async function apply({ expected_revision, commands }) {
     await unlink(lock);
   }
 }
+const geometry = nodeGeometry();
+const handlers = toolHandlers({
+  get,
+  mutate,
+  geometry,
+  files: stepFiles(process.env.FORMA_CAD_FILES || dirname(file)),
+});
 for await (const line of createInterface({
   input: process.stdin,
   crlfDelay: Infinity,
@@ -53,7 +63,7 @@ for await (const line of createInterface({
   if (!line.trim()) continue;
   let reply;
   try {
-    reply = await rpc(JSON.parse(line), { get, apply });
+    reply = await rpc(JSON.parse(line), handlers);
   } catch {
     reply = {
       jsonrpc: "2.0",
@@ -63,3 +73,4 @@ for await (const line of createInterface({
   }
   if (reply) process.stdout.write(JSON.stringify(reply) + "\n");
 }
+await geometry.close();

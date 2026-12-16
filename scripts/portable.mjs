@@ -15,6 +15,8 @@ const js = (await get("app.js"))
   .replace(/<\/script/gi, "<\\/script");
 const offline = JSON.stringify({
   wasm: (await get("manifold.wasm")).toString("base64"),
+  stepWasm: (await get("step.wasm")).toString("base64"),
+  stepWorker: (await get("step-worker.js")).toString(),
   adapter: (await get("forma-agent.mjs")).toString(),
 }).replace(/</g, "\\u003c");
 const html = (await get("index.html"))

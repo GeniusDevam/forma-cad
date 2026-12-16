@@ -534,14 +534,14 @@ export class Viewport {
       project([x0, y0, z0]),
       project([x1, y0, z0]),
       24,
-      (x1 - x0).toFixed(0) + " mm",
+      Number((x1 - x0).toFixed(3)) + " mm",
     );
     if (this.view !== "Top")
       metric(
         project([x1, y1, z0]),
         project([x1, y1, z1]),
         24,
-        (z1 - z0).toFixed(0) + " mm",
+        Number((z1 - z0).toFixed(3)) + " mm",
       );
     if (
       this.model.template === "bracket" &&

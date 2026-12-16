@@ -19,3 +19,5 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run portable
+      - run: npm run test:browser
+        if: matrix.node == 24

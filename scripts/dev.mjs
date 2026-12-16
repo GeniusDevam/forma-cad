@@ -2,6 +2,9 @@ import http from "node:http";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import worker from "../dist/server/index.js";
+import { MAX_PART_BYTES } from "../src/model.js";
+import { nodeGeometry } from "../agent/node-geometry.mjs";
+import { stepFiles } from "../agent/step-files.mjs";
 
 const portArg = process.argv.indexOf("--port");
 const port = Number(
@@ -42,11 +45,18 @@ const BUCKET = {
     return task;
   },
 };
+const loopback = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const env = {
+  BUCKET,
+  FORMA_GEOMETRY: nodeGeometry(),
+  FORMA_STEP_FILES: loopback.has(host)
+    ? stepFiles(process.env.FORMA_CAD_FILES || process.cwd())
+    : undefined,
+};
 
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://" + req.headers.host);
-    const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
     if (loopback.has(host) && !loopback.has(url.hostname)) {
       res
         .writeHead(403)
@@ -58,11 +68,16 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const chunks = [];
+    const limit =
+      (req.method === "PUT" && url.pathname === "/api/v1/model") ||
+      (req.method === "POST" && url.pathname === "/mcp")
+        ? MAX_PART_BYTES
+        : 1_000_000;
     let received = 0;
     for await (const chunk of req) {
       received += chunk.length;
-      if (received > 1_000_000) {
-        res.writeHead(413).end("Request exceeds 1 MB.");
+      if (received > limit) {
+        res.writeHead(413).end(`Request exceeds ${limit / 1_000_000} MB.`);
         return;
       }
       chunks.push(chunk);
@@ -76,7 +91,7 @@ const server = http.createServer(async (req, res) => {
       headers,
       body: received ? Buffer.concat(chunks) : undefined,
     });
-    const out = await worker.fetch(request, { BUCKET });
+    const out = await worker.fetch(request, env);
     res.writeHead(out.status, Object.fromEntries(out.headers));
     res.end(Buffer.from(await out.arrayBuffer()));
   } catch {

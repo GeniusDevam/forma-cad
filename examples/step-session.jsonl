@@ -1,0 +1,10 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"forma-step-example","version":"1.0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"new_part","arguments":{"expected_revision":0,"template":"blank","name":"Drilled block"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"apply_commands","arguments":{"expected_revision":1,"commands":[{"op":"add_feature","feature":{"id":"block","name":"Block","kind":"box","width":20,"depth":10,"height":12,"position":[0,0,0]}}],"checks":[{"metric":"volume_mm3","min":2399.99,"max":2400.01}],"return_model":false}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"export_step","arguments":{"expected_revision":2,"path":"block.step"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"import_step","arguments":{"expected_revision":2,"path":"block.step"}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"validate_model","arguments":{"expected_revision":3,"commands":[{"op":"add_feature","feature":{"id":"drill","name":"Through hole","kind":"hole","position":[0,0,-1],"diameter":4,"height":14}}],"checks":[{"metric":"solid_count","min":1,"max":1},{"metric":"ineffective_hole_count","max":0},{"metric":"volume_mm3","min":2249.20,"max":2249.21}]}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"apply_commands","arguments":{"expected_revision":3,"commands":[{"op":"add_feature","feature":{"id":"drill","name":"Through hole","kind":"hole","position":[0,0,-1],"diameter":4,"height":14}}],"checks":[{"metric":"solid_count","min":1,"max":1},{"metric":"ineffective_hole_count","max":0},{"metric":"volume_mm3","min":2249.20,"max":2249.21}],"return_model":false}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"inspect_model","arguments":{}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"export_step","arguments":{"expected_revision":4,"path":"drilled.step"}}}
