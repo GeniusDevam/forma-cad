@@ -41,6 +41,7 @@ The checked exporter reopens the serialized STEP in the same Open CASCADE engine
 | Inactive template fields or misspelled tool arguments could make an edit appear successful or omit intended checks. | Inspection lists active parameters, commands reject inactive parameters, and tools reject unknown argument names. The full v1 document remains compatible. |
 | An off-part hole could leave a valid, unchanged body. | Inspect and dry-run results identify ineffective custom holes. Use the explicit maximum-zero check shown in the [drilled block example](../examples/step-session.jsonl). This limit is optional because suppressing an earlier feature can intentionally leave a cut inactive. |
 | Some Windows folders disallowed hard links for STEP output. | The fallback uses exclusive copy. Both ordinary and restricted temporary folders passed new-file and collision tests. Local STEP paths are scoped to a configurable directory and disabled for non-loopback HTTP listeners. |
+| [The first GitHub run](https://github.com/GeniusDevam/forma-cad/actions/runs/49819700566) passed both jobs and flagged deprecated runtimes for two workflow actions. | Pinned [checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1) and [setup-node v7.2.0](https://github.com/actions/setup-node/releases/tag/v7.2.0) to their release commits. Both actions run on Node 24. The application test matrix still includes Node 20 and 24. Checkout credentials are discarded before project commands run. |
 
 ## Improvements in priority order
 
